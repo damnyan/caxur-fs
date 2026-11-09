@@ -1,10 +1,11 @@
 import { type FieldValues, type Path, type UseFormSetError } from 'react-hook-form';
 import { useAuthStore } from '../store/authStore';
+import { config } from './config';
 import { queryClient } from './queryClient';
 import type { JsonApiErrorResponse, JsonApiResponse } from '../types/jsonapi';
 
-// Determine base URL from environment or fallback to '/api/v1'
-const baseURL = import.meta.env.VITE_API_URL || '/api/v1';
+// Determine base URL from centralized configuration
+const baseURL = config.apiUrl;
 
 export type QueryParams = Record<string, string | number | boolean | undefined | null>;
 

@@ -1,11 +1,12 @@
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { ContactForm } from "@/components/home/contact-form"
+import { config } from "@/lib/config"
 
 export const unstable_instant = { prefetch: "static" }
 
 export default function Home() {
-  const appName = process.env.NEXT_PUBLIC_APP_NAME || "Caxur-FS"
+  const appName = config.appName
 
   return (
     <div className="flex flex-col min-h-screen bg-background text-foreground">

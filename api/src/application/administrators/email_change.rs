@@ -5,7 +5,6 @@ use crate::domain::password::PasswordHashingService;
 use crate::shared::error::{AppError, FieldError};
 use rand::RngExt;
 use serde::Deserialize;
-use std::env;
 use std::sync::Arc;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -27,6 +26,7 @@ pub struct InitiateEmailChangeUseCase {
     password_service: Arc<dyn PasswordHashingService>,
     cache_service: Arc<dyn CacheService>,
     email_service: Arc<dyn EmailService>,
+    admin_url: String,
 }
 
 impl InitiateEmailChangeUseCase {
@@ -35,12 +35,14 @@ impl InitiateEmailChangeUseCase {
         password_service: Arc<dyn PasswordHashingService>,
         cache_service: Arc<dyn CacheService>,
         email_service: Arc<dyn EmailService>,
+        admin_url: String,
     ) -> Self {
         Self {
             repo,
             password_service,
             cache_service,
             email_service,
+            admin_url,
         }
     }
 
@@ -120,11 +122,10 @@ impl InitiateEmailChangeUseCase {
         ).await.map_err(AppError::InternalServerError)?;
 
         // To old email (Security Alert)
-        let base_url =
-            env::var("ADMIN_URL").unwrap_or_else(|_| "http://localhost:3001".to_string());
         let cancel_link = format!(
             "{}/auth/cancel-email-change?token={}",
-            base_url, cancel_token
+            self.admin_url.trim_end_matches('/'),
+            cancel_token
         );
 
         self.email_service

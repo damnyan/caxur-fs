@@ -10,6 +10,23 @@ use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
+#[derive(Clone, Debug)]
+pub struct AppConfig {
+    pub api_url: String,
+    pub admin_url: String,
+    pub client_url: String,
+    pub app_name: String,
+    pub cors_allowed_origins: String,
+    pub access_token_expiry: i64,
+    pub refresh_token_expiry: i64,
+    pub max_upload_size_mb: usize,
+    pub presigned_url_expiry_secs: u64,
+    pub rate_limit_auth_per_minute: u64,
+    pub rate_limit_per_minute: u64,
+    pub rate_limit_public_per_minute: u64,
+    pub swagger_enabled: bool,
+}
+
 /// Application state shared across handlers
 #[derive(Clone)]
 pub struct AppState {
@@ -18,8 +35,7 @@ pub struct AppState {
     pub email_service: Arc<dyn EmailService>,
     pub cache_service: Arc<dyn CacheService>,
     pub storage_service: Arc<dyn StorageService>,
-    pub admin_url: String,
-    pub client_url: String,
+    pub config: AppConfig,
     pub admin_permissions_cache: Cache<Uuid, AdminPermissionsAndStatus>,
 }
 
@@ -30,8 +46,7 @@ impl AppState {
         email_service: Arc<dyn EmailService>,
         cache_service: Arc<dyn CacheService>,
         storage_service: Arc<dyn StorageService>,
-        admin_url: String,
-        client_url: String,
+        config: AppConfig,
     ) -> Self {
         let admin_permissions_cache = Cache::builder()
             .max_capacity(1000)
@@ -44,8 +59,7 @@ impl AppState {
             email_service,
             cache_service,
             storage_service,
-            admin_url,
-            client_url,
+            config,
             admin_permissions_cache,
         }
     }

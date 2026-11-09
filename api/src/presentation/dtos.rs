@@ -114,12 +114,20 @@ impl From<User> for UserResource {
 }
 
 impl UserResource {
-    pub async fn from_user(user: User, storage_service: &dyn StorageService) -> Self {
+    pub async fn from_user(
+        user: User,
+        storage_service: &dyn StorageService,
+        presigned_url_expiry_secs: u64,
+    ) -> Self {
         let mut resource = Self::from(user);
-        if let Some(ref photo) = resource.face_photo
-            && let Ok(url) = storage_service.get_presigned_url(photo, 3600).await
-        {
-            resource.face_photo_url = Some(url);
+        if let Some(ref photo) = resource.face_photo {
+            match storage_service
+                .get_presigned_url(photo, presigned_url_expiry_secs)
+                .await
+            {
+                Ok(url) => resource.face_photo_url = Some(url),
+                Err(e) => tracing::warn!("Failed to presign user face photo '{}': {}", photo, e),
+            }
         }
         resource
     }

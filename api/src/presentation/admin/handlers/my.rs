@@ -164,6 +164,7 @@ pub async fn initiate_email_change(
         password_service,
         state.cache_service,
         state.email_service,
+        state.config.admin_url,
     );
 
     let user_id = Uuid::parse_str(&auth.claims.sub)

@@ -1,9 +1,30 @@
 #!/usr/bin/env bun
 import { spawn } from 'child_process';
+import fs from 'fs';
 import readline from 'readline';
 import path from 'path';
 
 const SCRIPT_DIR = import.meta.dir;
+
+function readEnvPort(filePath: string, fallback: number): number {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    const content = fs.readFileSync(filePath, 'utf8');
+    const match = content.match(/^\s*PORT\s*=\s*["']?(\d+)["']?/m);
+    if (match?.[1]) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  } catch {
+    // Ignore read errors and fall back
+  }
+  return fallback;
+}
+
+const apiPort = readEnvPort(path.resolve(SCRIPT_DIR, '../api/.env'), 3000);
+const adminPort = readEnvPort(path.resolve(SCRIPT_DIR, '../admin/.env.local'), 3001);
+const clientPort = readEnvPort(path.resolve(SCRIPT_DIR, '../client/.env.local'), 3002);
+
 let mcpUrl = 'http://localhost:6274';
 let hasFooter = false;
 
@@ -29,9 +50,9 @@ const colors = {
 
 // Retrieve the terminal status footer containing the active links
 const getFooter = () => [
-  ` ${colors.cyan}React Admin${colors.reset}: ${colors.underline}${colors.green}http://localhost:3001/login${colors.reset}`,
-  ` ${colors.cyan}Client Portal${colors.reset}: ${colors.underline}${colors.green}http://localhost:3002${colors.reset}`,
-  ` ${colors.cyan}Rust Axum API${colors.reset}: ${colors.underline}${colors.green}http://localhost:3000/health${colors.reset}`,
+  ` ${colors.cyan}React Admin${colors.reset}: ${colors.underline}${colors.green}http://localhost:${adminPort}/login${colors.reset}`,
+  ` ${colors.cyan}Client Portal${colors.reset}: ${colors.underline}${colors.green}http://localhost:${clientPort}${colors.reset}`,
+  ` ${colors.cyan}Rust Axum API${colors.reset}: ${colors.underline}${colors.green}http://localhost:${apiPort}/health${colors.reset}`,
   ` ${colors.cyan}MCP Inspector${colors.reset}: ${colors.underline}${colors.green}${mcpUrl}${colors.reset}`
 ];
 
@@ -95,14 +116,22 @@ process.on('SIGINT', cleanup);
 process.on('SIGTERM', cleanup);
 
 // Spawn individual process helper
-const spawnService = (name: string, cmd: string, args: string[], cwd: string, tagColor: string) => {
+const spawnService = (
+  name: string,
+  cmd: string,
+  args: string[],
+  cwd: string,
+  tagColor: string,
+  extraEnv?: Record<string, string>,
+) => {
   const child = spawn(cmd, args, {
     cwd,
     shell: true,
     env: { 
       ...process.env, 
       FORCE_COLOR: 'true',
-      MCP_AUTO_OPEN_ENABLED: 'false'
+      MCP_AUTO_OPEN_ENABLED: 'false',
+      ...extraEnv,
     }
   });
 
@@ -139,7 +168,7 @@ const spawnService = (name: string, cmd: string, args: string[], cwd: string, ta
 console.log('⚡ Starting all services concurrently...');
 drawFooter();
 
-spawnService('API', 'cargo watch --ignore postgres_data --ignore minio_data -x run', [], path.resolve(SCRIPT_DIR, '../api'), colors.api);
-spawnService('CLIENT', 'bun run dev', [], path.resolve(SCRIPT_DIR, '../client'), colors.client);
-spawnService('ADMIN', 'bun run dev', [], path.resolve(SCRIPT_DIR, '../admin'), colors.admin);
+spawnService('API', 'cargo watch --ignore postgres_data --ignore minio_data -x run', [], path.resolve(SCRIPT_DIR, '../api'), colors.api, { PORT: String(apiPort) });
+spawnService('CLIENT', 'bun run dev', [], path.resolve(SCRIPT_DIR, '../client'), colors.client, { PORT: String(clientPort) });
+spawnService('ADMIN', 'bun run dev', [], path.resolve(SCRIPT_DIR, '../admin'), colors.admin, { PORT: String(adminPort) });
 spawnService('MCP', 'bunx @modelcontextprotocol/inspector bun scripts/mcp-api-docs.ts', [], path.resolve(SCRIPT_DIR, '..'), colors.mcp);

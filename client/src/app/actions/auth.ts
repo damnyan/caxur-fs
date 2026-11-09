@@ -7,6 +7,7 @@ import { config } from "@/lib/config"
 const authTokensSchema = z.object({
   accessToken: z.string().min(1, "Access token is required"),
   refreshToken: z.string().min(1).optional(),
+  expiresIn: z.number().int().positive().optional(),
 })
 
 const loginInputSchema = z.object({
@@ -21,20 +22,24 @@ const verifyInputSchema = z.object({
 
 const refreshInputSchema = z.string().min(1, "Refresh token is required")
 
-export async function setAuthCookies(tokens: { accessToken: string; refreshToken?: string }) {
+export async function setAuthCookies(tokens: {
+  accessToken: string
+  refreshToken?: string
+  expiresIn?: number
+}) {
   const parsed = authTokensSchema.safeParse(tokens)
   if (!parsed.success) {
     throw new Error("Invalid authentication tokens")
   }
 
-  const { accessToken, refreshToken } = parsed.data
+  const { accessToken, refreshToken, expiresIn } = parsed.data
   const cookieStore = await cookies()
   cookieStore.set("accessToken", accessToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 15, // 15 mins
+    maxAge: expiresIn ?? config.accessTokenMaxAge,
   })
 
   if (refreshToken) {
@@ -43,7 +48,7 @@ export async function setAuthCookies(tokens: { accessToken: string; refreshToken
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
+      maxAge: config.refreshTokenMaxAge,
     })
   }
 }

@@ -24,17 +24,22 @@ impl SmtpEmailService {
         password: &str,
         from_email: String,
         app_name: String,
+        tls_enabled: Option<bool>,
     ) -> Result<Self, anyhow::Error> {
         let mut builder = AsyncSmtpTransport::<Tokio1Executor>::relay(host)?.port(port);
+        let is_local_host = matches!(host, "localhost" | "127.0.0.1" | "::1" | "mailpit");
+        let use_tls = tls_enabled.unwrap_or(!is_local_host);
 
-        if host == "localhost" || host == "127.0.0.1" || host == "mailpit" {
-            builder = builder.tls(Tls::None);
-        } else {
+        if !is_local_host && !username.trim().is_empty() {
             let creds = Credentials::new(username.to_string(), password.to_string());
             builder = builder.credentials(creds);
+        }
 
+        if use_tls {
             let tls_params = TlsParameters::new(host.to_string())?;
             builder = builder.tls(Tls::Required(tls_params));
+        } else {
+            builder = builder.tls(Tls::None);
         }
 
         let mailer = builder.build();

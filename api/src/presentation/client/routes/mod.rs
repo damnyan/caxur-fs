@@ -10,26 +10,28 @@ use axum::{
     extract::DefaultBodyLimit,
     routing::{get, post},
 };
-use std::env;
 
 pub fn routes(state: AppState) -> anyhow::Result<Router<AppState>> {
     let auth_router = Router::new()
         .nest("/auth", auth::routes())
-        .layer(auth_rate_limit_layer(state.auth_service.clone())?);
+        .layer(auth_rate_limit_layer(
+            state.auth_service.clone(),
+            state.config.rate_limit_auth_per_minute,
+        )?);
 
-    let max_upload_size_mb: usize = env::var("MAX_UPLOAD_SIZE_MB")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(10);
+    let max_upload_bytes = state.config.max_upload_size_mb.saturating_mul(1024 * 1024);
 
     let standard_router = Router::new()
         .nest("/profile", profile::routes())
         .nest("/my", Router::new().route("/profile", get(get_profile)))
         .route(
             "/upload",
-            post(upload_file).layer(DefaultBodyLimit::max(max_upload_size_mb * 1024 * 1024)),
+            post(upload_file).layer(DefaultBodyLimit::max(max_upload_bytes)),
         )
-        .layer(api_rate_limit_layer(state.auth_service.clone())?);
+        .layer(api_rate_limit_layer(
+            state.auth_service.clone(),
+            state.config.rate_limit_per_minute,
+        )?);
 
     Ok(Router::new().merge(auth_router).merge(standard_router))
 }

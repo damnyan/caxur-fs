@@ -156,7 +156,8 @@ pub async fn create_admin(
         hasher,
         state.auth_service,
         state.email_service,
-        state.admin_url,
+        state.config.admin_url,
+        state.config.app_name,
     );
 
     let admin = use_case.execute(req).await?;
@@ -519,7 +520,8 @@ pub async fn resend_verification_admin(
         repo,
         state.auth_service,
         state.email_service,
-        state.admin_url,
+        state.config.admin_url,
+        state.config.app_name,
     );
     use_case.execute(id).await?;
     Ok((

@@ -29,23 +29,47 @@ echo "🔹 Next.js Client version:   v$CLIENT_VERSION"
 echo "🔹 React Vite Admin version:  v$ADMIN_VERSION"
 echo "=================================================="
 
-# Function to kill process running on a specific port
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+read_env_port() {
+  local ENV_FILE=$1
+  local DEFAULT_PORT=$2
+  if [ -f "$ENV_FILE" ]; then
+    local VAL
+    VAL=$(grep -E '^[[:space:]]*PORT=' "$ENV_FILE" | tail -n 1 | cut -d'=' -f2 | tr -d ' "\r\t' || true)
+    if [[ "$VAL" =~ ^[0-9]+$ ]]; then
+      echo "$VAL"
+      return
+    fi
+  fi
+  echo "$DEFAULT_PORT"
+}
+
+API_PORT=$(read_env_port "$ROOT_DIR/api/.env" 3000)
+ADMIN_PORT=$(read_env_port "$ROOT_DIR/admin/.env.local" 3001)
+CLIENT_PORT=$(read_env_port "$ROOT_DIR/client/.env.local" 3002)
+
+# Function to kill process listening on a specific TCP port
 kill_port() {
   local PORT=$1
+  if [[ ! "$PORT" =~ ^[0-9]+$ ]]; then
+    return
+  fi
   if command -v lsof &> /dev/null; then
-    local PID=$(lsof -t -i :$PORT || true)
+    local PID
+    PID=$(lsof -t -iTCP:"$PORT" -sTCP:LISTEN -P -n || true)
     if [ -n "$PID" ]; then
-      echo "⚠️  Port $PORT is currently in use by PID $PID. Killing it..."
+      echo "⚠️  Port $PORT listener is currently in use by PID $PID. Stopping it..."
       kill -9 $PID 2>/dev/null || true
     fi
   fi
 }
 
 echo "🧹 Cleaning up potentially conflicting ports..."
-kill_port 3000 # API
-kill_port 3001 # Admin
-kill_port 3002 # Client
-kill_port 5173 # MCP Inspector
+kill_port "$API_PORT"    # API
+kill_port "$ADMIN_PORT"  # Admin
+kill_port "$CLIENT_PORT" # Client
+kill_port 6274           # MCP Inspector
 
 # Cleanup function on exit or interrupt
 cleanup() {

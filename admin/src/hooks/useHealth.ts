@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { config } from '@/lib/config';
 
 interface HealthResponse {
   status?: string;
@@ -6,9 +7,7 @@ interface HealthResponse {
 }
 
 async function fetchHealth(): Promise<HealthResponse> {
-  const apiBase = import.meta.env.VITE_API_URL || '/api/v1';
-  const healthUrl = apiBase.replace(/\/api\/v1\/?$/, '/health');
-  const response = await fetch(healthUrl);
+  const response = await fetch(config.healthUrl);
   if (!response.ok) {
     throw new Error('API health check failed');
   }

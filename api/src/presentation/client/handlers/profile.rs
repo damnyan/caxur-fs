@@ -49,7 +49,12 @@ pub async fn complete_onboarding(
     let resource = JsonApiResource::new(
         "users",
         user.id.to_string(),
-        UserResource::from_user(user, &*state.storage_service).await,
+        UserResource::from_user(
+            user,
+            &*state.storage_service,
+            state.config.presigned_url_expiry_secs,
+        )
+        .await,
     );
 
     Ok((StatusCode::OK, JsonApiResponse::new(resource)))
@@ -87,7 +92,12 @@ pub async fn update_profile(
     let resource = JsonApiResource::new(
         "users",
         user.id.to_string(),
-        UserResource::from_user(user, &*state.storage_service).await,
+        UserResource::from_user(
+            user,
+            &*state.storage_service,
+            state.config.presigned_url_expiry_secs,
+        )
+        .await,
     );
 
     Ok((StatusCode::OK, JsonApiResponse::new(resource)))
@@ -124,7 +134,12 @@ pub async fn get_profile(
             let resource = JsonApiResource::new(
                 "users",
                 user.id.to_string(),
-                UserResource::from_user(user, &*state.storage_service).await,
+                UserResource::from_user(
+                    user,
+                    &*state.storage_service,
+                    state.config.presigned_url_expiry_secs,
+                )
+                .await,
             );
             Ok((StatusCode::OK, JsonApiResponse::new(resource)))
         }
@@ -163,6 +178,7 @@ pub async fn initiate_email_change(
         password_service,
         state.cache_service,
         state.email_service,
+        state.config.client_url,
     );
 
     let user_id = claims

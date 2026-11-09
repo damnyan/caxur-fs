@@ -2,7 +2,6 @@ use crate::domain::administrators::AdministratorRepository;
 use crate::domain::auth::AuthService;
 use crate::domain::email::EmailService;
 use crate::shared::error::AppError;
-use std::env;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -11,6 +10,7 @@ pub struct ResendVerificationUseCase {
     auth_service: Arc<dyn AuthService>,
     email_service: Arc<dyn EmailService>,
     admin_url: String,
+    app_name: String,
 }
 
 impl ResendVerificationUseCase {
@@ -19,12 +19,14 @@ impl ResendVerificationUseCase {
         auth_service: Arc<dyn AuthService>,
         email_service: Arc<dyn EmailService>,
         admin_url: String,
+        app_name: String,
     ) -> Self {
         Self {
             repo,
             auth_service,
             email_service,
             admin_url,
+            app_name,
         }
     }
 
@@ -48,10 +50,13 @@ impl ResendVerificationUseCase {
             .generate_verification_token(admin.id, "admin".to_string())
             .map_err(AppError::InternalServerError)?;
 
-        let set_password_link = format!("{}/set-password?token={}", self.admin_url, token);
+        let set_password_link = format!(
+            "{}/set-password?token={}",
+            self.admin_url.trim_end_matches('/'),
+            token
+        );
 
-        let app_name = env::var("APP_NAME").unwrap_or_else(|_| "Application".to_string());
-        let email_subject = format!("{} Admin - Verify Email and Set Password", app_name);
+        let email_subject = format!("{} Admin - Verify Email and Set Password", self.app_name);
         let email_title = "Account Verification";
         let email_content = format!(
             "<p>Hello {} {},</p><p>Please verify your email and set your password by clicking the button below to gain access to your account.</p>",

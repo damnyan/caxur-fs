@@ -1,11 +1,12 @@
 import { useEffect, useRef, useCallback } from 'react';
+import { config } from '@/lib/config';
 
 /**
  * A hook that triggers a callback after a period of user inactivity.
  * @param onIdle The function to call when the user becomes idle.
  * @param idleTimeInMs The time in milliseconds before the user is considered idle.
  */
-export function useIdleTimeout(onIdle: () => void, idleTimeInMs: number = 15 * 60 * 1000) {
+export function useIdleTimeout(onIdle: () => void, idleTimeInMs: number = config.idleTimeoutMs) {
   const timeoutId = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onIdleRef = useRef(onIdle);
 

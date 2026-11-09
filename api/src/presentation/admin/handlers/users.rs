@@ -58,7 +58,12 @@ pub async fn list_users(
     let mut resources = Vec::with_capacity(users.len());
     for user in users {
         let user_id = user.id.to_string();
-        let user_resource = UserResource::from_user(user, &*state.storage_service).await;
+        let user_resource = UserResource::from_user(
+            user,
+            &*state.storage_service,
+            state.config.presigned_url_expiry_secs,
+        )
+        .await;
         resources.push(JsonApiResource::new("users", user_id, user_resource));
     }
 

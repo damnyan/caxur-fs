@@ -13,6 +13,7 @@ import { apiClient, getApiErrorMessage } from '@/lib/api';
 import { fetchMyProfile } from '@/features/profile/api/profile';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useHealth } from '@/hooks/useHealth';
+import { config } from '@/lib/config';
 import type { JsonApiResponse } from '@/types/jsonapi';
 
 const loginSchema = z.object({
@@ -146,7 +147,7 @@ export default function LoginPage() {
       <div className="flex items-center justify-between px-1 text-xs text-muted-foreground/60 tabular-nums">
         <div className="flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          <span>Admin v{import.meta.env.VITE_APP_VERSION || '0.0.0'}</span>
+          <span>Admin v{config.appVersion}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span

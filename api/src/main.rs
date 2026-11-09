@@ -4,7 +4,7 @@ use caxur::infrastructure;
 use caxur::presentation;
 use std::env;
 use std::future::{self, Future};
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -95,13 +95,17 @@ async fn bootstrap(database_url: &str, port: u16) -> anyhow::Result<(TcpListener
         .context("JWT_PUBLIC_KEY must be set")?
         .replace("\\n", "\n");
     let access_token_expiry = env::var("JWT_ACCESS_TOKEN_EXPIRY")
-        .unwrap_or_else(|_| "900".to_string())
-        .parse::<i64>()
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
         .unwrap_or(900);
     let refresh_token_expiry = env::var("JWT_REFRESH_TOKEN_EXPIRY")
-        .unwrap_or_else(|_| "604800".to_string())
-        .parse::<i64>()
-        .unwrap_or(604800);
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(604_800);
+    let verification_token_expiry = env::var("JWT_VERIFICATION_TOKEN_EXPIRY")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(86_400);
 
     // Initialize auth service
     let auth_service = Arc::new(
@@ -111,18 +115,32 @@ async fn bootstrap(database_url: &str, port: u16) -> anyhow::Result<(TcpListener
             access_token_expiry,
             refresh_token_expiry,
         )
-        .map_err(|e| anyhow::anyhow!("Failed to initialize auth service: {}", e))?,
+        .map_err(|e| anyhow::anyhow!("Failed to initialize auth service: {}", e))?
+        .with_verification_token_expiry(verification_token_expiry),
     );
 
     let smtp_host = env::var("SMTP_HOST").context("SMTP_HOST must be set")?;
     let smtp_port = env::var("SMTP_PORT")
-        .unwrap_or_else(|_| "2525".to_string())
-        .parse::<u16>()
+        .ok()
+        .and_then(|v| v.parse::<u16>().ok())
         .unwrap_or(2525);
     let smtp_username = env::var("SMTP_USERNAME").context("SMTP_USERNAME must be set")?;
     let smtp_password = env::var("SMTP_PASSWORD").context("SMTP_PASSWORD must be set")?;
     let smtp_from = env::var("SMTP_FROM").unwrap_or_else(|_| "noreply@caxur.com".to_string());
     let app_name = env::var("APP_NAME").unwrap_or_else(|_| "Caxur".to_string());
+    let smtp_tls_enabled = env::var("SMTP_TLS_ENABLED")
+        .ok()
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| !v.is_empty())
+        .map(|v| match v.as_str() {
+            "true" | "1" => Ok(true),
+            "false" | "0" => Ok(false),
+            other => Err(anyhow::anyhow!(
+                "Invalid SMTP_TLS_ENABLED value '{}': expected true, false, 1, or 0",
+                other
+            )),
+        })
+        .transpose()?;
 
     let email_service = Arc::new(
         infrastructure::email::SmtpEmailService::new(
@@ -131,7 +149,8 @@ async fn bootstrap(database_url: &str, port: u16) -> anyhow::Result<(TcpListener
             &smtp_username,
             &smtp_password,
             smtp_from,
-            app_name,
+            app_name.clone(),
+            smtp_tls_enabled,
         )
         .map_err(|e| anyhow::anyhow!("Failed to initialize email service: {}", e))?,
     );
@@ -146,6 +165,53 @@ async fn bootstrap(database_url: &str, port: u16) -> anyhow::Result<(TcpListener
 
     let admin_url = env::var("ADMIN_URL").context("ADMIN_URL must be set")?;
     let client_url = env::var("CLIENT_URL").context("CLIENT_URL must be set")?;
+    let api_url = env::var("API_URL")
+        .ok()
+        .map(|v| v.trim().trim_end_matches('/').to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| format!("http://localhost:{}", port));
+    let cors_allowed_origins = env::var("CORS_ALLOWED_ORIGINS").unwrap_or_default();
+    let max_upload_size_mb = env::var("MAX_UPLOAD_SIZE_MB")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(10)
+        .max(1);
+    let presigned_url_expiry_secs = env::var("STORAGE_PRESIGNED_URL_EXPIRY_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(3600)
+        .clamp(1, 604_800);
+    let rate_limit_auth_per_minute = env::var("RATE_LIMIT_AUTH_PER_MINUTE")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(10);
+    let rate_limit_per_minute = env::var("RATE_LIMIT_PER_MINUTE")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(300);
+    let rate_limit_public_per_minute = env::var("RATE_LIMIT_PUBLIC_PER_MINUTE")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(60);
+    let swagger_enabled = env::var("SWAGGER_ENABLED")
+        .map(|v| v.trim().eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    let config = infrastructure::state::AppConfig {
+        api_url,
+        admin_url,
+        client_url,
+        app_name,
+        cors_allowed_origins,
+        access_token_expiry,
+        refresh_token_expiry,
+        max_upload_size_mb,
+        presigned_url_expiry_secs,
+        rate_limit_auth_per_minute,
+        rate_limit_per_minute,
+        rate_limit_public_per_minute,
+        swagger_enabled,
+    };
 
     let state = infrastructure::state::AppState::new(
         pool,
@@ -153,13 +219,16 @@ async fn bootstrap(database_url: &str, port: u16) -> anyhow::Result<(TcpListener
         email_service,
         cache_service,
         storage_service,
-        admin_url,
-        client_url,
+        config,
     );
 
     let app = presentation::router::app(state)?;
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let host: IpAddr = env::var("HOST")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    let addr = SocketAddr::new(host, port);
     tracing::debug!("listening on {}", addr);
     let listener = TcpListener::bind(addr).await?;
 

@@ -4,25 +4,21 @@ use crate::presentation::client;
 use crate::presentation::middleware;
 use crate::presentation::openapi::ApiDoc;
 use axum::{Router, routing::get};
-use std::env;
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::ServerBuilder};
 use utoipa_swagger_ui::{Config, SwaggerUi};
 
 pub fn app(state: AppState) -> anyhow::Result<Router> {
-    let port = env::var("PORT").unwrap_or_else(|_| "3000".to_string());
     let mut openapi = ApiDoc::openapi();
     openapi.servers = Some(vec![
         ServerBuilder::new()
-            .url(format!("http://localhost:{}", port))
+            .url(state.config.api_url.clone())
             .description(Some("Local Development Server"))
             .build(),
     ]);
 
-    let swagger_enabled = env::var("SWAGGER_ENABLED")
-        .map(|v| v.trim().to_lowercase() == "true")
-        .unwrap_or(false);
+    let swagger_enabled = state.config.swagger_enabled;
 
     let mut router = Router::new();
     if swagger_enabled {
@@ -47,6 +43,6 @@ pub fn app(state: AppState) -> anyhow::Result<Router> {
         .nest("/api/v1/admin", admin::routes::routes(state.clone())?)
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
-        .layer(middleware::cors::cors_layer()?)
+        .layer(middleware::cors::cors_layer(&state.config)?)
         .with_state(state))
 }

@@ -1,3 +1,5 @@
+#![allow(clippy::double_must_use)]
+
 pub mod access_scope;
 pub mod administrators;
 pub mod auth;

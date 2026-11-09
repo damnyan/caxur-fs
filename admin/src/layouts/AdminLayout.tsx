@@ -8,6 +8,7 @@ import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 import { useHealth } from '@/hooks/useHealth';
 import { fetchMyProfile } from '@/features/profile/api/profile';
 import { apiClient } from '@/lib/api';
+import { config } from '@/lib/config';
 import {
   Sheet,
   SheetContent,
@@ -16,7 +17,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 
-const APP_NAME = import.meta.env.VITE_APP_NAME || 'Caxur-FS Admin';
+const APP_NAME = config.appName;
 
 export default function AdminLayout() {
   const queryClient = useQueryClient();
@@ -60,7 +61,7 @@ export default function AdminLayout() {
     logout();
   };
 
-  useIdleTimeout(handleLogout, 15 * 60 * 1000); // 15 minutes
+  useIdleTimeout(handleLogout);
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
@@ -135,7 +136,7 @@ export default function AdminLayout() {
                   {user?.email}
                 </p>
                 <span className="text-[10px] text-muted-foreground font-mono tracking-tight tabular-nums">
-                  UI: v{import.meta.env.VITE_APP_VERSION} {apiVersion && `| API: v${apiVersion}`}
+                  UI: v{config.appVersion} {apiVersion && `| API: v${apiVersion}`}
                 </span>
               </div>
               {user?.roles && user.roles.length > 0 && (
@@ -217,7 +218,7 @@ export default function AdminLayout() {
                           {user?.email}
                         </p>
                         <span className="text-[10px] text-muted-foreground font-mono tracking-tight tabular-nums">
-                          UI: v{import.meta.env.VITE_APP_VERSION} {apiVersion && `| API: v${apiVersion}`}
+                          UI: v{config.appVersion} {apiVersion && `| API: v${apiVersion}`}
                         </span>
                       </div>
                       {user?.roles && user.roles.length > 0 && (

@@ -7,7 +7,6 @@ use axum::{
     http::StatusCode,
 };
 use serde::Serialize;
-use std::env;
 use std::path::Path;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -141,11 +140,8 @@ pub async fn upload_file(
     }
 
     // Body limit safety check
-    let max_upload_size_mb: usize = env::var("MAX_UPLOAD_SIZE_MB")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(10);
-    let max_bytes = max_upload_size_mb * 1024 * 1024;
+    let max_upload_size_mb = state.config.max_upload_size_mb;
+    let max_bytes = max_upload_size_mb.saturating_mul(1024 * 1024);
     if file_bytes.len() > max_bytes {
         return Err(AppError::ValidationError(vec![FieldError::new(
             "file",
@@ -189,7 +185,7 @@ pub async fn upload_file(
     // Generate immediate presigned URL for preview/download
     let presigned_url = state
         .storage_service
-        .get_presigned_url(&storage_key, 3600)
+        .get_presigned_url(&storage_key, state.config.presigned_url_expiry_secs)
         .await
         .map_err(|e| {
             tracing::error!("Failed to generate presigned URL for upload: {}", e);

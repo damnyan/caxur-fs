@@ -4,7 +4,6 @@ use crate::domain::email::EmailService;
 use crate::domain::password::PasswordHashingService;
 use crate::shared::error::AppError;
 use serde::Deserialize;
-use std::env;
 use std::sync::Arc;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -23,6 +22,7 @@ pub struct RequestPasswordResetUseCase {
     repo: Arc<dyn AdministratorRepository>,
     cache_service: Arc<dyn CacheService>,
     email_service: Arc<dyn EmailService>,
+    admin_url: String,
 }
 
 impl RequestPasswordResetUseCase {
@@ -30,11 +30,13 @@ impl RequestPasswordResetUseCase {
         repo: Arc<dyn AdministratorRepository>,
         cache_service: Arc<dyn CacheService>,
         email_service: Arc<dyn EmailService>,
+        admin_url: String,
     ) -> Self {
         Self {
             repo,
             cache_service,
             email_service,
+            admin_url,
         }
     }
 
@@ -65,9 +67,11 @@ impl RequestPasswordResetUseCase {
             .map_err(AppError::InternalServerError)?;
 
         // 4. Send email
-        let base_url =
-            env::var("ADMIN_URL").unwrap_or_else(|_| "http://localhost:3001".to_string());
-        let reset_link = format!("{}/reset-password?token={}", base_url, token);
+        let reset_link = format!(
+            "{}/reset-password?token={}",
+            self.admin_url.trim_end_matches('/'),
+            token
+        );
 
         self.email_service
             .send_templated_email(

@@ -9,6 +9,7 @@ pub struct JwtAuthService {
     decoding_key: DecodingKey,
     access_token_expiry: i64,
     refresh_token_expiry: i64,
+    verification_token_expiry: i64,
 }
 
 impl JwtAuthService {
@@ -30,7 +31,13 @@ impl JwtAuthService {
             decoding_key,
             access_token_expiry,
             refresh_token_expiry,
+            verification_token_expiry: 86400,
         })
+    }
+
+    pub fn with_verification_token_expiry(mut self, verification_token_expiry: i64) -> Self {
+        self.verification_token_expiry = verification_token_expiry;
+        self
     }
 }
 
@@ -52,8 +59,8 @@ impl AuthService for JwtAuthService {
     }
 
     fn generate_verification_token(&self, user_id: Uuid, user_type: String) -> Result<String> {
-        // Verification tokens expire in 24 hours (86400 seconds)
-        let claims = Claims::new_verification_token(user_id, user_type, 86400);
+        let claims =
+            Claims::new_verification_token(user_id, user_type, self.verification_token_expiry);
         let header = Header::new(Algorithm::ES256);
 
         encode(&header, &claims, &self.encoding_key)
@@ -106,5 +113,23 @@ mod tests {
         assert_eq!(claims.sub, user_id.to_string());
         assert_eq!(claims.user_type, "user");
         assert_eq!(claims.token_type, "refresh");
+    }
+
+    #[test]
+    fn test_generate_and_validate_verification_token_with_custom_expiry() {
+        let service = JwtAuthService::new(TEST_PRIVATE_KEY, TEST_PUBLIC_KEY, 900, 604800)
+            .unwrap()
+            .with_verification_token_expiry(3600);
+
+        let user_id = Uuid::new_v4();
+        let token = service
+            .generate_verification_token(user_id, "admin".to_string())
+            .unwrap();
+
+        let claims = service.validate_token(&token).unwrap();
+        assert_eq!(claims.sub, user_id.to_string());
+        assert_eq!(claims.user_type, "admin");
+        assert_eq!(claims.token_type, "verification");
+        assert_eq!(claims.exp - claims.iat, 3600);
     }
 }

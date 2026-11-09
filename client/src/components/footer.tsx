@@ -41,7 +41,7 @@ export async function Footer() {
           <span className="font-bold">
             {appName}{" "}
             <span className="text-xs font-normal text-muted-foreground ml-2">
-              v{process.env.NEXT_PUBLIC_APP_VERSION} (API: v{apiVersion})
+              v{config.appVersion} (API: v{apiVersion})
             </span>
           </span>
           <p className="text-sm text-muted-foreground">

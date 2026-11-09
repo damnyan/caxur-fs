@@ -6,7 +6,6 @@ use axum::{
     http::{Request, header::AUTHORIZATION},
 };
 use governor::{clock::QuantaInstant, middleware::NoOpMiddleware};
-use std::env;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -107,35 +106,26 @@ pub fn custom_rate_limit_layer(
 
 pub fn auth_rate_limit_layer(
     auth_service: Arc<JwtAuthService>,
+    requests_per_minute: u64,
 ) -> anyhow::Result<GovernorLayer<SmartRateLimitKeyExtractor, NoOpMiddleware<QuantaInstant>, Body>>
 {
-    let rate_limit = env::var("RATE_LIMIT_AUTH_PER_MINUTE")
-        .unwrap_or_else(|_| "10".to_string())
-        .parse::<u64>()
-        .unwrap_or(10);
-    custom_rate_limit_layer(rate_limit, auth_service)
+    custom_rate_limit_layer(requests_per_minute, auth_service)
 }
 
 pub fn api_rate_limit_layer(
     auth_service: Arc<JwtAuthService>,
+    requests_per_minute: u64,
 ) -> anyhow::Result<GovernorLayer<SmartRateLimitKeyExtractor, NoOpMiddleware<QuantaInstant>, Body>>
 {
-    let rate_limit = env::var("RATE_LIMIT_PER_MINUTE")
-        .unwrap_or_else(|_| "300".to_string())
-        .parse::<u64>()
-        .unwrap_or(300);
-    custom_rate_limit_layer(rate_limit, auth_service)
+    custom_rate_limit_layer(requests_per_minute, auth_service)
 }
 
 pub fn public_rate_limit_layer(
     auth_service: Arc<JwtAuthService>,
+    requests_per_minute: u64,
 ) -> anyhow::Result<GovernorLayer<SmartRateLimitKeyExtractor, NoOpMiddleware<QuantaInstant>, Body>>
 {
-    let rate_limit = env::var("RATE_LIMIT_PUBLIC_PER_MINUTE")
-        .unwrap_or_else(|_| "60".to_string())
-        .parse::<u64>()
-        .unwrap_or(60);
-    custom_rate_limit_layer(rate_limit, auth_service)
+    custom_rate_limit_layer(requests_per_minute, auth_service)
 }
 
 #[cfg(test)]

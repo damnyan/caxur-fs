@@ -38,7 +38,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     window.location.href = "/login"
   }
 
-  useIdleTimeout(handleLogout, 15 * 60 * 1000)
+  useIdleTimeout(handleLogout)
 
   useEffect(() => {
     if (!mounted) return

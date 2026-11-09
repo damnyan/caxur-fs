@@ -109,7 +109,7 @@ export function Navbar() {
     if (useAuthStore.getState().token) {
       void handleLogout()
     }
-  }, 15 * 60 * 1000)
+  })
 
   useEffect(() => {
     if (!mounted) return
