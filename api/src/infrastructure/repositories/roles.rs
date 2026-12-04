@@ -21,6 +21,7 @@ impl PostgresRoleRepository {
 impl RoleRepository for PostgresRoleRepository {
     #[tracing::instrument(skip(self, new_role))]
     async fn create(&self, new_role: NewRole) -> Result<Role, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let role_db = sqlx::query_as::<_, RoleDbModel>(
             r#"
             INSERT INTO roles (name, description, scope, group_id)
@@ -32,14 +33,16 @@ impl RoleRepository for PostgresRoleRepository {
         .bind(new_role.description)
         .bind(new_role.scope.to_string())
         .bind(new_role.group_id)
-        .fetch_one(&self.pool)
+        .fetch_one(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(role_db.into())
     }
 
     #[tracing::instrument(skip(self))]
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Role>, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let role_db = sqlx::query_as::<_, RoleDbModel>(
             r#"
             SELECT id, name, description, scope, group_id, created_at, updated_at
@@ -48,8 +51,9 @@ impl RoleRepository for PostgresRoleRepository {
             "#,
         )
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(role_db.map(|r| r.into()))
     }
@@ -77,7 +81,9 @@ impl RoleRepository for PostgresRoleRepository {
             query_builder = query_builder.bind(gid);
         }
 
-        let role_db = query_builder.fetch_optional(&self.pool).await?;
+        let mut lease = self.pool.acquire().await?;
+        let role_db = query_builder.fetch_optional(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         Ok(role_db.map(|r| r.into()))
     }
@@ -120,7 +126,9 @@ impl RoleRepository for PostgresRoleRepository {
 
         query_builder = query_builder.bind(limit).bind(offset);
 
-        let roles_db = query_builder.fetch_all(&self.pool).await?;
+        let mut lease = self.pool.acquire().await?;
+        let roles_db = query_builder.fetch_all(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         let roles = roles_db.into_iter().map(|r| r.into()).collect();
         Ok(roles)
@@ -128,13 +136,15 @@ impl RoleRepository for PostgresRoleRepository {
 
     #[tracing::instrument(skip(self))]
     async fn count(&self) -> Result<i64, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let result: (i64,) = sqlx::query_as(
             r#"
             SELECT COUNT(*) FROM roles
             "#,
         )
-        .fetch_one(&self.pool)
+        .fetch_one(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(result.0)
     }
@@ -176,29 +186,35 @@ impl RoleRepository for PostgresRoleRepository {
         }
         query_builder = query_builder.bind(id);
 
-        let role_db = query_builder.fetch_one(&self.pool).await?;
+        let mut lease = self.pool.acquire().await?;
+        let role_db = query_builder.fetch_one(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         Ok(role_db.into())
     }
 
     #[tracing::instrument(skip(self))]
     async fn delete(&self, id: Uuid) -> Result<bool, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let result = sqlx::query("DELETE FROM roles WHERE id = $1")
             .bind(id)
-            .execute(&self.pool)
+            .execute(lease.as_mut()?)
             .await?;
+        lease.mark_clean();
 
         Ok(result.rows_affected() > 0)
     }
 
     #[tracing::instrument(skip(self))]
     async fn get_permissions(&self, role_id: Uuid) -> Result<Vec<Permission>, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let permissions = sqlx::query_scalar::<_, String>(
             "SELECT permission FROM role_permissions WHERE role_id = $1",
         )
         .bind(role_id)
-        .fetch_all(&self.pool)
+        .fetch_all(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         permissions
             .into_iter()
@@ -225,7 +241,9 @@ impl RoleRepository for PostgresRoleRepository {
 
         query_builder.push(" ON CONFLICT (role_id, permission) DO NOTHING");
 
-        query_builder.build().execute(&self.pool).await?;
+        let mut lease = self.pool.acquire().await?;
+        query_builder.build().execute(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         Ok(())
     }
@@ -242,11 +260,13 @@ impl RoleRepository for PostgresRoleRepository {
         // Convert permissions to strings for the query
         let permission_strings: Vec<String> = permissions.iter().map(|p| p.to_string()).collect();
 
+        let mut lease = self.pool.acquire().await?;
         sqlx::query("DELETE FROM role_permissions WHERE role_id = $1 AND permission = ANY($2)")
             .bind(role_id)
             .bind(&permission_strings)
-            .execute(&self.pool)
+            .execute(lease.as_mut()?)
             .await?;
+        lease.mark_clean();
 
         Ok(())
     }

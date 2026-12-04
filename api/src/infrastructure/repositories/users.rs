@@ -5,6 +5,7 @@ use crate::shared::validation::normalize_email;
 use async_trait::async_trait;
 use futures::StreamExt;
 use futures::stream::Stream;
+use sqlx::Connection as _;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -20,7 +21,8 @@ impl PostgresUserRepository {
     /// Batch create multiple users in a single transaction
     #[tracing::instrument(skip(self, new_users))]
     pub async fn batch_create(&self, new_users: Vec<NewUser>) -> Result<Vec<User>, anyhow::Error> {
-        let mut tx = self.pool.begin().await?;
+        let mut lease = self.pool.acquire().await?;
+        let mut tx = lease.as_mut()?.begin().await?;
         let mut created_users = Vec::with_capacity(new_users.len());
 
         for new_user in new_users {
@@ -45,6 +47,7 @@ impl PostgresUserRepository {
         }
 
         tx.commit().await?;
+        lease.mark_clean();
         Ok(created_users)
     }
 
@@ -55,6 +58,7 @@ impl PostgresUserRepository {
         limit: i64,
         offset: i64,
     ) -> impl Stream<Item = Result<User, sqlx::Error>> + '_ {
+        self.pool.release_one_parked();
         sqlx::query_as::<_, UserDbModel>(
             r#"
             SELECT id, email, password_hash, first_name, middle_name, last_name, suffix, face_photo, created_at, updated_at
@@ -65,7 +69,7 @@ impl PostgresUserRepository {
         )
         .bind(limit)
         .bind(offset)
-        .fetch(&self.pool)
+        .fetch(self.pool.raw())
         .map(|res| res.map(|db_model| db_model.into()))
     }
 }
@@ -74,6 +78,7 @@ impl PostgresUserRepository {
 impl UserRepository for PostgresUserRepository {
     #[tracing::instrument(skip(self, new_user))]
     async fn create(&self, new_user: NewUser) -> Result<User, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let user_db = sqlx::query_as::<_, UserDbModel>(
             r#"
             INSERT INTO users (email, password_hash, first_name, middle_name, last_name, suffix, face_photo)
@@ -88,14 +93,16 @@ impl UserRepository for PostgresUserRepository {
         .bind(new_user.last_name)
         .bind(new_user.suffix)
         .bind(new_user.face_photo)
-        .fetch_one(&self.pool)
+        .fetch_one(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(user_db.into())
     }
 
     #[tracing::instrument(skip(self))]
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let user_db = sqlx::query_as::<_, UserDbModel>(
             r#"
             SELECT id, email, password_hash, first_name, middle_name, last_name, suffix, face_photo, created_at, updated_at
@@ -104,14 +111,16 @@ impl UserRepository for PostgresUserRepository {
             "#,
         )
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(user_db.map(|u| u.into()))
     }
 
     #[tracing::instrument(skip(self, email))]
     async fn find_by_email(&self, email: &str) -> Result<Option<User>, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let user_db = sqlx::query_as::<_, UserDbModel>(
             r#"
             SELECT id, email, password_hash, first_name, middle_name, last_name, suffix, face_photo, created_at, updated_at
@@ -120,8 +129,9 @@ impl UserRepository for PostgresUserRepository {
             "#,
         )
         .bind(normalize_email(email))
-        .fetch_optional(&self.pool)
+        .fetch_optional(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(user_db.map(|u| u.into()))
     }
@@ -159,8 +169,10 @@ impl UserRepository for PostgresUserRepository {
         query_builder.push(" OFFSET ");
         query_builder.push_bind(offset);
 
+        let mut lease = self.pool.acquire().await?;
         let query = query_builder.build_query_as::<UserDbModel>();
-        let users_db = query.fetch_all(&self.pool).await?;
+        let users_db = query.fetch_all(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         let users = users_db.into_iter().map(|u| u.into()).collect();
         Ok(users)
@@ -188,8 +200,10 @@ impl UserRepository for PostgresUserRepository {
             query_builder.push(")");
         }
 
+        let mut lease = self.pool.acquire().await?;
         let query = query_builder.build_query_as::<(i64,)>();
-        let result = query.fetch_one(&self.pool).await?;
+        let result = query.fetch_one(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         Ok(result.0)
     }
@@ -266,17 +280,21 @@ impl UserRepository for PostgresUserRepository {
         }
         query_builder = query_builder.bind(id);
 
-        let user_db = query_builder.fetch_one(&self.pool).await?;
+        let mut lease = self.pool.acquire().await?;
+        let user_db = query_builder.fetch_one(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         Ok(user_db.into())
     }
 
     #[tracing::instrument(skip(self))]
     async fn delete(&self, id: Uuid) -> Result<bool, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let result = sqlx::query("DELETE FROM users WHERE id = $1")
             .bind(id)
-            .execute(&self.pool)
+            .execute(lease.as_mut()?)
             .await?;
+        lease.mark_clean();
 
         Ok(result.rows_affected() > 0)
     }

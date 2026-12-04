@@ -24,6 +24,7 @@ impl PostgresAdministratorRepository {
 impl AdministratorRepository for PostgresAdministratorRepository {
     #[tracing::instrument(skip(self, new_admin))]
     async fn create(&self, new_admin: NewAdministrator) -> Result<Administrator, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let admin_db = sqlx::query_as::<_, AdministratorDbModel>(
             r#"
             INSERT INTO user_administrators (
@@ -40,14 +41,16 @@ impl AdministratorRepository for PostgresAdministratorRepository {
         .bind(new_admin.contact_number)
         .bind(normalize_email(&new_admin.email))
         .bind(new_admin.password_hash)
-        .fetch_one(&self.pool)
+        .fetch_one(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(admin_db.into())
     }
 
     #[tracing::instrument(skip(self))]
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Administrator>, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let admin_db = sqlx::query_as::<_, AdministratorDbModel>(
             r#"
             SELECT a.id, a.first_name, a.middle_name, a.last_name, a.suffix, a.contact_number, a.email, a.password_hash, a.email_verified_at, a.revoked_at, a.created_at, a.updated_at,
@@ -60,14 +63,16 @@ impl AdministratorRepository for PostgresAdministratorRepository {
             "#,
         )
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(admin_db.map(|a| a.into()))
     }
 
     #[tracing::instrument(skip(self, email))]
     async fn find_by_email(&self, email: &str) -> Result<Option<Administrator>, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let admin_db = sqlx::query_as::<_, AdministratorDbModel>(
             r#"
             SELECT a.id, a.first_name, a.middle_name, a.last_name, a.suffix, a.contact_number, a.email, a.password_hash, a.email_verified_at, a.revoked_at, a.created_at, a.updated_at,
@@ -80,8 +85,9 @@ impl AdministratorRepository for PostgresAdministratorRepository {
             "#,
         )
         .bind(normalize_email(email))
-        .fetch_optional(&self.pool)
+        .fetch_optional(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         Ok(admin_db.map(|a| a.into()))
     }
@@ -126,8 +132,10 @@ impl AdministratorRepository for PostgresAdministratorRepository {
         query_builder.push(" OFFSET ");
         query_builder.push_bind(offset);
 
+        let mut lease = self.pool.acquire().await?;
         let query = query_builder.build_query_as::<AdministratorDbModel>();
-        let admins_db = query.fetch_all(&self.pool).await?;
+        let admins_db = query.fetch_all(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         let admins = admins_db.into_iter().map(|a| a.into()).collect();
         Ok(admins)
@@ -162,8 +170,10 @@ impl AdministratorRepository for PostgresAdministratorRepository {
             query_builder.push(")");
         }
 
+        let mut lease = self.pool.acquire().await?;
         let query = query_builder.build_query_as::<(i64,)>();
-        let result = query.fetch_one(&self.pool).await?;
+        let result = query.fetch_one(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         Ok(result.0)
     }
@@ -262,16 +272,20 @@ impl AdministratorRepository for PostgresAdministratorRepository {
         }
         query_builder = query_builder.bind(id);
 
-        let admin_db = query_builder.fetch_one(&self.pool).await?;
+        let mut lease = self.pool.acquire().await?;
+        let admin_db = query_builder.fetch_one(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         Ok(admin_db.into())
     }
 
     async fn delete(&self, id: Uuid) -> Result<bool, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let result = sqlx::query("DELETE FROM user_administrators WHERE id = $1")
             .bind(id)
-            .execute(&self.pool)
+            .execute(lease.as_mut()?)
             .await?;
+        lease.mark_clean();
 
         Ok(result.rows_affected() > 0)
     }
@@ -292,8 +306,10 @@ impl AdministratorRepository for PostgresAdministratorRepository {
 
         query_builder.push(" ON CONFLICT DO NOTHING");
 
+        let mut lease = self.pool.acquire().await?;
         let query = query_builder.build();
-        query.execute(&self.pool).await?;
+        query.execute(lease.as_mut()?).await?;
+        lease.mark_clean();
 
         Ok(())
     }
@@ -304,13 +320,15 @@ impl AdministratorRepository for PostgresAdministratorRepository {
             return Ok(());
         }
 
+        let mut lease = self.pool.acquire().await?;
         let query =
             "DELETE FROM administrator_roles WHERE administrator_id = $1 AND role_id = ANY($2)";
         sqlx::query(query)
             .bind(admin_id)
             .bind(role_ids)
-            .execute(&self.pool)
+            .execute(lease.as_mut()?)
             .await?;
+        lease.mark_clean();
 
         Ok(())
     }
@@ -318,6 +336,7 @@ impl AdministratorRepository for PostgresAdministratorRepository {
     #[tracing::instrument(skip(self))]
     async fn get_permissions(&self, admin_id: Uuid) -> Result<Vec<Permission>, anyhow::Error> {
         // Query to get distinct permissions from all roles assigned to the administrator
+        let mut lease = self.pool.acquire().await?;
         let rows = sqlx::query!(
             r#"
             SELECT DISTINCT rp.permission as "permission!: String"
@@ -327,8 +346,9 @@ impl AdministratorRepository for PostgresAdministratorRepository {
             "#,
             admin_id
         )
-        .fetch_all(&self.pool)
+        .fetch_all(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         let permissions = rows
             .into_iter()
@@ -343,6 +363,7 @@ impl AdministratorRepository for PostgresAdministratorRepository {
         &self,
         admin_id: Uuid,
     ) -> Result<AdminPermissionsAndStatus, anyhow::Error> {
+        let mut lease = self.pool.acquire().await?;
         let row = sqlx::query!(
             r#"
             SELECT 
@@ -357,8 +378,9 @@ impl AdministratorRepository for PostgresAdministratorRepository {
             "#,
             admin_id
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(lease.as_mut()?)
         .await?;
+        lease.mark_clean();
 
         if let Some(r) = row {
             let permissions = r

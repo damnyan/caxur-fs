@@ -84,7 +84,7 @@ async fn bootstrap(database_url: &str, port: u16) -> anyhow::Result<(TcpListener
     let pool = infrastructure::db::create_pool(database_url).await?;
 
     // Run migrations
-    sqlx::migrate!().run(&pool).await?;
+    sqlx::migrate!().run(pool.raw()).await?;
 
     // Get configuration from environment
     let private_key_pem = env::var("JWT_PRIVATE_KEY")

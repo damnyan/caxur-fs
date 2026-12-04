@@ -20,7 +20,15 @@ pub async fn health_check(State(pool): State<DbPool>) -> impl IntoResponse {
     let time_str = now.format(&Rfc3339).unwrap_or_else(|_| now.to_string());
 
     // Test database connectivity
-    match sqlx::query("SELECT 1").fetch_one(&pool).await {
+    let db_check = async {
+        let mut lease = pool.acquire().await?;
+        sqlx::query("SELECT 1").fetch_one(lease.as_mut()?).await?;
+        lease.mark_clean();
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+
+    match db_check {
         Ok(_) => (
             StatusCode::OK,
             Json(json!({
